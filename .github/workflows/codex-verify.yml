@@ -18,5 +18,8 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: git diff --exit-code -- game.js
       - run: npm run test
       - run: node scripts/verify-arcade.mjs
