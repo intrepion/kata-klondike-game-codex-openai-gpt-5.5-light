@@ -5,9 +5,12 @@
   "scripts": {
     "test": "node --test tests/*.test.js",
     "test:browser": "playwright test",
-    "check": "node --check game.js && npm test && npm run test:browser"
+    "check": "node --check game.js && npm test && npm run test:browser",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.json"
   },
   "devDependencies": {
-    "@playwright/test": "^1.63.0"
+    "@playwright/test": "^1.63.0",
+    "typescript": "5.9.3"
   }
 }
