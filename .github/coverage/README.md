@@ -1,0 +1,3 @@
+# Authored coverage
+
+Run npm ci --ignore-scripts and npm run report in this directory. The runner instruments game.ts and executes the existing model suite plus controller tests in a throwaway directory. It measures the full authored TypeScript source, not the emitted game.js copy. The controller tests use a simulated DOM; browser rendering is not measured. The workflow reports coverage only, without changing any threshold or merge requirement.
