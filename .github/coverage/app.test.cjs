@@ -153,3 +153,44 @@ test('alternating descending runs move as a unit, and cannot auto-move to founda
  g.state.tableau[0][1]=c('6','H');
  a.equal(api.move(g,'8C',dest),false);
 });
+test('repeated selection clears, and clicking a legal card moves to its pile',()=>{
+ const {api}=fixture(),g=api.createGame({seed:'CLICK PATHS'});
+ const c=(rank,suit)=>({id:rank+suit,rank,suit,faceUp:true});
+ g.state.tableau=[[c('7','H')],[c('8','C')],[c('8','D')],[],[],[],[]];
+ g.state.foundations=[[],[],[],[c('A','C')]];
+ g.state.stock=[];g.state.waste=[c('2','C')];
+ const f=fixture(new Map([[storageKey,JSON.stringify(api.serialize(g))]]));
+ const top=i=>f.get('tableau').children[i].children.at(-1);
+ top(0).click();a.ok(top(0).classes.has('selected'));
+ top(0).click();a.equal(top(0).classes.has('selected'),false);
+ top(0).click();top(2).click();a.equal(f.state().moveCount,0);a.ok(top(2).classes.has('selected'));
+ top(0).click();top(1).click();
+ a.deepEqual(f.state().tableau[1].map(x=>x.id),['8C','7H']);
+ const waste=()=>f.get('waste').children.at(-1);
+ waste().click();f.get('foundations').children[3].children.at(-1).click();
+ a.deepEqual(f.state().foundations[3].map(x=>x.id),['AC','2C']);
+ a.equal(f.state().moveCount,2);
+});
+
+test('empty board reports no legal hint and an unselected drop is a no-op',()=>{
+ const {api}=fixture(),g=api.createGame({seed:'EMPTY BOARD'});
+ g.state.tableau=[[],[],[],[],[],[],[]];g.state.stock=[];g.state.waste=[];
+ const f=fixture(new Map([[storageKey,JSON.stringify(api.serialize(g))]]));
+ f.get('hint').click();
+ a.equal(f.get('status').textContent,'No legal hint available.');
+ const pile=f.get('tableau').children[0];
+ f.emit(pile,'drop');a.equal(f.state().moveCount,0);
+ f.emit(f.document,'keydown',{key:'n'});a.equal(f.state().stock.length,24);
+});
+
+test('a selected card remains draggable even without a browser drag payload',()=>{
+ const {api}=fixture(),g=api.createGame({seed:'DRAG FALLBACK'});
+ g.state.tableau=[[],[],[],[],[],[],[]];g.state.stock=[];
+ g.state.waste=[{id:'AS',rank:'A',suit:'S',faceUp:true}];
+ const f=fixture(new Map([[storageKey,JSON.stringify(api.serialize(g))]]));
+ const card=f.get('waste').children.at(-1), pile=f.get('foundations').children[api.suits.indexOf('S')];
+ f.emit(card,'dragstart');a.ok(card.classes.has('dragging'));
+ a.equal(f.emit(pile,'dragover').defaultPrevented,true);
+ f.emit(pile,'drop');
+ a.equal(f.state().foundations[0][0].id,'AS');a.equal(f.state().moveCount,1);
+});
