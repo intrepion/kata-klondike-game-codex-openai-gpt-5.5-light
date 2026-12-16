@@ -14,7 +14,8 @@ function fixture(data=new Map()){
  const get=id=>{if(!nodes.has(id))nodes.set(id,new N);return nodes.get(id);};
  get('draw-mode').tagName='SELECT';get('seed-entry').tagName='INPUT';
  const visible=()=>[...['stock','new-game','hint'].map(get),...get('tableau').children,...get('foundations').children];
- const document=Object.assign(new EventTarget(),{body:new N,getElementById:get,createElement:()=>new N,querySelectorAll:s=>s.startsWith('.pile')?visible().filter(n=>n.classes.has('legal')):visible(),querySelector:s=>visible().find(n=>n.dataset.area===s.match(/data-area="([^"]+)/)?.[1]&&n.dataset.pileIndex===s.match(/data-pile-index="([^"]+)/)?.[1])});
+ const descendants=node=>[node,...node.children.flatMap(descendants)];
+ const document=Object.assign(new EventTarget(),{body:new N,getElementById:get,createElement:()=>new N,querySelectorAll:s=>s==='.pile.legal'?visible().filter(n=>n.classes.has('legal')):s==='.card.dragging'?[...nodes.values()].flatMap(descendants).filter(n=>n.classes.has('dragging')):visible(),querySelector:s=>visible().find(n=>n.dataset.area===s.match(/data-area="([^"]+)/)?.[1]&&n.dataset.pileIndex===s.match(/data-pile-index="([^"]+)/)?.[1])});
  const c=vm.createContext({document,HTMLElement:N,Element:N,HTMLSelectElement:N,HTMLInputElement:N,structuredClone,Date:{now:()=>now}});
  const window=Object.assign(new EventTarget(),{confirm:()=>confirmed,localStorage:{getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)},requestAnimationFrame:()=>1,setInterval:(f,ms)=>{intervals.set(1,f);return 1;},clearInterval:id=>intervals.delete(id)});
  c.window=window;
@@ -98,6 +99,11 @@ test('auto-finish preserves a remaining tableau choice, and double-click can win
  a.equal(f.get('win-panel').hidden,false);a.match(f.get('win-summary').textContent,/1 moves in .*Seed LAST KING\./);
  f.get('undo').click();
  a.equal(f.get('win-panel').hidden,true);a.equal(f.state().waste[0].id,'KC');
+ f.emit(f.get('waste').children.at(-1),'dblclick');
+ a.equal(f.get('win-panel').hidden,false);
+ f.get('win-new-game').click();
+ a.equal(f.get('win-panel').hidden,true);
+ a.equal(f.state().moveCount,0);a.equal(f.state().stock.length,24);
 });
 test('auto-finish follows two exposed foundation moves and same deal starts cleanly',()=>{
  const f0=fixture(),g=f0.api.createGame({seed:'QUEEN THEN KING',drawMode:1});
@@ -167,7 +173,9 @@ test('repeated selection clears, and clicking a legal card moves to its pile',()
  top(0).click();top(1).click();
  a.deepEqual(f.state().tableau[1].map(x=>x.id),['8C','7H']);
  const waste=()=>f.get('waste').children.at(-1);
- waste().click();f.get('foundations').children[3].children.at(-1).click();
+ top(1).click();waste().click();
+ a.equal(f.state().moveCount,1);a.ok(waste().classes.has('selected'));
+ f.get('foundations').children[3].children.at(-1).click();
  a.deepEqual(f.state().foundations[3].map(x=>x.id),['AC','2C']);
  a.equal(f.state().moveCount,2);
 });
@@ -191,6 +199,56 @@ test('a selected card remains draggable even without a browser drag payload',()=
  const card=f.get('waste').children.at(-1), pile=f.get('foundations').children[api.suits.indexOf('S')];
  f.emit(card,'dragstart');a.ok(card.classes.has('dragging'));
  a.equal(f.emit(pile,'dragover').defaultPrevented,true);
+ f.emit(card,'dragend');a.equal(card.classes.has('dragging'),false);
  f.emit(pile,'drop');
  a.equal(f.state().foundations[0][0].id,'AS');a.equal(f.state().moveCount,1);
+});
+
+test('foundation accepts pointer, Enter and Space while unrelated keys leave selection intact',()=>{
+ const {api}=fixture(),game=api.createGame({seed:'FOUNDATION INPUT'});
+ game.state.stock=[];game.state.waste=[{id:'AS',suit:'S',rank:'A',faceUp:true}];
+ game.state.tableau=[[],[],[],[],[],[],[]];
+ const f=fixture(new Map([[storageKey,JSON.stringify(api.serialize(game))]]));
+ const ace=()=>f.get('waste').children.at(-1), foundation=()=>f.get('foundations').children[0];
+ for (const key of [null,'Enter',' ']) {
+  ace().click();
+  a.equal(f.emit(foundation(),'keydown',{key:'Tab'}).defaultPrevented,false);
+  a.equal(f.state().moveCount,0);
+  if (key===null) foundation().click();
+  else a.equal(f.emit(foundation(),'keydown',{key}).defaultPrevented,true);
+  a.equal(f.state().foundations[0][0].id,'AS');
+  f.get('undo').click();
+ }
+});
+
+test('tableau ignores bubbled card clicks but accepts clicks on the pile background',()=>{
+ const {api}=fixture(),game=api.createGame({seed:'PILE INPUT'});
+ game.state.stock=[];game.state.waste=[{id:'KS',suit:'S',rank:'K',faceUp:true}];
+ game.state.tableau=[[],[],[],[],[],[],[]];
+ const f=fixture(new Map([[storageKey,JSON.stringify(api.serialize(game))]]));
+ f.get('waste').children.at(-1).click();
+ const pile=f.get('tableau').children[0];
+ a.ok(pile.classes.has('legal'));
+ f.emit(pile,'click',{target: f.get('stock')});
+ a.equal(f.state().moveCount,0);
+ f.emit(pile,'keydown',{key:'Tab'});
+ a.equal(f.state().moveCount,0);
+ f.emit(pile,'keydown',{key:' '});
+ a.equal(f.state().tableau[0][0].id,'KS');
+ f.get('undo').click();
+ f.get('waste').children.at(-1).click();
+ f.get('tableau').children[0].click();
+ a.equal(f.state().tableau[0][0].id,'KS');
+});
+
+test('Tab does not start a deal; Enter submits the typed seed',()=>{
+ const f=fixture();
+ const seed=f.get('seed-entry');
+ seed.value='AFTER WIN';
+ f.emit(seed,'keydown',{key:'Tab'});
+ f.emit(f.document,'keydown',{key:'Tab'});
+ a.equal(f.data.has(storageKey),false);
+ f.emit(seed,'keydown',{key:'Enter'});
+ a.equal(f.state().seed,'AFTER WIN');
+ a.equal(f.state().moveCount,0);
 });
