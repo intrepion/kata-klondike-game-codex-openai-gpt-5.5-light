@@ -103,3 +103,52 @@ test("auto-finish waits until tableau choices are exhausted", () => {
   assert.equal(Klondike.autoFinish(game, 1000), false);
   assert.equal(game.state.status, "Auto-Finish is available only when tableau choices are exhausted.");
 });
+
+test("restores missing saves and saves without undo history", () => {
+  const fresh = Klondike.restoreGame(null);
+  assert.equal(fresh.state.stock.length, 24);
+  const game = Klondike.restart({ seed: "RESTORED", drawMode: 3 });
+  assert.equal(game.state.seed, "RESTORED");
+  assert.equal(Klondike.restart().state.stock.length, 24);
+  const restored = Klondike.restoreGame({ state: game.state });
+  assert.deepEqual(restored.state, game.state);
+  assert.deepEqual(restored.undoStack, []);
+  assert.equal(Klondike.undo(restored), false);
+  assert.equal(restored.state.status, "Nothing to undo.");
+});
+
+test("rejects missing cards and stops cleanly when no legal play exists", () => {
+  const game = Klondike.createGame({seed: "NO PLAY", drawMode: 3});
+  game.state.stock = [];
+  game.state.waste = [];
+  game.state.tableau = [[], [], [], [], [], [], []];
+  assert.equal(Klondike.draw(game), false);
+  assert.equal(game.state.status, "No stock cards to draw.");
+  assert.deepEqual(Klondike.legalDestinations(game, "missing"), []);
+  assert.equal(Klondike.autoMove(game, "missing"), false);
+  assert.equal(Klondike.autoFinish(game), false);
+  assert.equal(game.state.status, "No safe auto-finish available.");
+  assert.equal(game.undoStack.length, 0);
+});
+
+test("blocks auto-finish for a covered tableau and rejects a non-ace on an empty foundation", () => {
+  const game = Klondike.createGame({seed: "COVERED"});
+  game.state.stock = [];
+  game.state.waste = [{id: "2S", suit: "S", rank: "2", faceUp: true}];
+  game.state.tableau = [[{id: "9S", suit: "S", rank: "9", faceUp: false}], [], [], [], [], [], []];
+  assert.equal(Klondike.canAutoFinish(game), false);
+  assert.equal(Klondike.autoMove(game, "2S"), false);
+  assert.equal(game.state.status, "No foundation move available.");
+  assert.equal(game.state.moveCount, 0);
+  assert.equal(game.state.waste[0].id, "2S");
+});
+
+test("draw starts the clock and a final partial Draw 3 uses only remaining cards", () => {
+  const game = Klondike.createGame({seed: "LAST TWO", drawMode: 3});
+  const ids = game.state.stock.slice(0, 2).map(card => card.id);
+  game.state.stock = game.state.stock.slice(0, 2);
+  assert.equal(Klondike.draw(game), true);
+  assert.equal(game.state.stock.length, 0);
+  assert.deepEqual(game.state.waste.map(card => card.id).sort(), ids.sort());
+  assert.ok(game.state.startedAt > 0);
+});
